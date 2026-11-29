@@ -25,11 +25,6 @@ import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import com.google.firebase.Firebase
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.GenerativeBackend
-import com.google.firebase.appcheck.FirebaseAppCheck
-import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,13 +44,9 @@ class MainActivity : Activity(), RecognitionListener {
     private val handler = Handler(Looper.getMainLooper())
     private val micRequest = 41
     private val aiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val aiModel by lazy { Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel("gemini-4-hydrogen") }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        runCatching {
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
-        }
         buildUi()
         tts = TextToSpeech(this) { result ->
             ttsReady = result == TextToSpeech.SUCCESS
@@ -262,25 +253,45 @@ class MainActivity : Activity(), RecognitionListener {
     }
 
     private fun askGemini(question: String) {
-        status.text = "JARVIS THINKING • GEMINI"
+        status.text = "JARVIS THINKING • PYTHON AI"
         replyView.text = "आपका सवाल समझ रहा हूँ…"
         aiScope.launch {
             try {
-                val prompt = """
-                    You are JARVIS, a helpful personal AI assistant for an Indian user.
-                    Reply naturally in simple Hindi or Hinglish, matching the user's language.
-                    Be accurate, concise, practical, and honest. If unsure, say so.
-                    Do not claim to control phone features unless the app explicitly supports them.
-                    User message: $question
-                """.trimIndent()
-                val result = withContext(Dispatchers.IO) {
-                    aiModel.generateContent(prompt)
+                val answer = withContext(Dispatchers.IO) {
+                    val connection = java.net.URL("http://127.0.0.1:5000/chat")
+                        .openConnection() as java.net.HttpURLConnection
+                    try {
+                        connection.requestMethod = "POST"
+                        connection.connectTimeout = 15000
+                        connection.readTimeout = 60000
+                        connection.doOutput = true
+                        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+
+                        val payload = org.json.JSONObject()
+                            .put("message", question).toString()
+
+                        connection.outputStream.use {
+                            it.write(payload.toByteArray(Charsets.UTF_8))
+                        }
+
+                        val code = connection.responseCode
+                        val stream = if (code in 200..299)
+                            connection.inputStream else connection.errorStream
+                        val body = stream.bufferedReader().use { it.readText() }
+
+                        if (code !in 200..299) throw Exception("HTTP $code: $body")
+
+                        org.json.JSONObject(body).optString("reply")
+                            .takeIf { it.isNotBlank() }
+                            ?: throw Exception("Backend reply empty")
+                    } finally {
+                        connection.disconnect()
+                    }
                 }
-                speak(result.text?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: "माफ़ कीजिए, अभी जवाब नहीं मिल पाया।")
+                speak(answer)
             } catch (e: Exception) {
                 val detail = e.localizedMessage?.take(180) ?: "Unknown error"
-                speak("Gemini से कनेक्शन नहीं हो पाया। इंटरनेट और Firebase App Check सेटिंग जाँचें। विवरण: $detail")
+                speak("Python JARVIS server se connection nahi hua. विवरण: $detail")
             }
         }
     }
