@@ -96,9 +96,14 @@ class MainActivity : Activity(), RecognitionListener {
         }
         val stop = Button(this).apply { text = "STOP"; setOnClickListener { stopListening() } }
         val test = Button(this).apply { text = "TEST SPEAKER"; setOnClickListener { speak("नमस्ते, मैं जार्विस हूँ। आपकी आवाज़ सुनने के लिए तैयार हूँ।") } }
+        val lockscreen = Button(this).apply {
+            text = "START LOCKSCREEN MODE"
+            setOnClickListener { requestLockscreenStart() }
+        }
         content.addView(start, match(-1, 54))
         content.addView(stop, match(-1, 50))
         content.addView(test, match(-1, 50))
+        content.addView(lockscreen, match(-1, 54))
         content.addView(label(
             "Try: समय बताओ • तारीख बताओ • बैटरी कितनी है • Google पर खोजो [विषय] • YouTube खोलो • Chrome खोलो • Maps खोलो • [नाम] को कॉल करो • [नाम] को मैसेज भेजो [बात] • WhatsApp खोलो. Calls/messages send nahi honge; pehle phone confirmation screen khulegi.",
             12f, pale
@@ -106,6 +111,33 @@ class MainActivity : Activity(), RecognitionListener {
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+    }
+
+    private fun requestLockscreenStart() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 42)
+            return
+        }
+        startLockscreenService()
+    }
+
+    private fun startLockscreenService() {
+        stopListening()
+        val serviceIntent = Intent(this, JarvisListeningService::class.java).apply {
+            action = JarvisListeningService.ACTION_START
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+            status.text = "LOCKSCREEN MODE STARTING"
+            replyView.text = "JARVIS background listening service start ho rahi hai."
+        } catch (e: Exception) {
+            status.text = "SERVICE START FAILED"
+            replyView.text = e.message ?: "Service start nahi ho payi."
+        }
     }
 
     private fun requestAndStart() {
@@ -318,9 +350,13 @@ class MainActivity : Activity(), RecognitionListener {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
-        if (code == micRequest) {
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startListening()
-            else { status.text = "MIC PERMISSION DENIED"; replyView.text = "Settings mein JARVIS ko microphone permission dein." }
+        if (code == micRequest || code == 42) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                if (code == 42) startLockscreenService() else startListening()
+            } else {
+                status.text = "MIC PERMISSION DENIED"
+                replyView.text = "Settings mein JARVIS ko microphone permission dein."
+            }
         }
     }
 
